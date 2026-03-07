@@ -22,6 +22,7 @@ The default Kubernetes scheduler places Pods onto nodes as soon as resources are
 
 Kueue adds a *queue layer* between job submission and the scheduler. It holds workloads in queues, respects quotas and capacity, and *admits* them only when the cluster can run them. The Kubernetes scheduler then places the admitted Pods. Kueue integrates with the scheduler and with job frameworks (e.g., Job API, Kubeflow, Ray) so that batch workloads get predictable, fair, and efficient scheduling.
 
+[#core_concepts]
 == Core Concepts
 
 Kueue organizes capacity and workloads around a few key resources. Understanding these gives you the foundation for configuring and using Kueue on OpenShift.
