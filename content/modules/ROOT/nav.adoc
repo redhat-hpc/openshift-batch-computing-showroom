@@ -1,7 +1,8 @@
 * xref:introduction-hpc-batch.adoc[Introduction to HPC and Batch Computing]
 
-* xref:secondary-schedulers-coscheduling.adoc[Secondary Schedulers and Coscheduling]
-
 * xref:kueue.adoc[Kueue: Scheduling and Queuing]
 ** xref:kueue.adoc#core_concepts[Core Concepts]
+** xref:kueue.adoc#multikueue_acm[Multikueue with ACM]
+
+* xref:secondary-schedulers-coscheduling.adoc[Secondary Schedulers and Coscheduling]
 

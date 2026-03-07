@@ -5,6 +5,7 @@ make a asciidoc formatted page under pages/
 this content is part of a workshop on batch computing 
 the topic for this page is kueue
 introduce the kueue scheduling and queuing system, explain why it is needed and introduce the initial concepts that make it work
+add a section on multikueue, how we use it with ACM to provide multi-cluster scheduling
 ////
 
 = Kueue: Scheduling and Queuing for Batch Workloads
@@ -71,6 +72,40 @@ Once admitted, the workload consumes quota from the ClusterQueue until it finish
 
 In Kueue, a *Workload* is the unit of work that is queued and admitted. For a Kubernetes *Job*, Kueue creates or manages a corresponding Workload that represents that job in the queue. The Workload tracks the job’s resource requests, which LocalQueue (and thus ClusterQueue) it belongs to, and its status (e.g., queued, admitted, finished). Job frameworks that integrate with Kueue (e.g., Kubeflow Training Operator, Ray) submit jobs in a way that creates these Workloads so they are subject to Kueue’s queuing and admission.
 
+[#multikueue_acm]
+== Multikueue and Multi-Cluster Scheduling with ACM
+
+When you have multiple OpenShift or Kubernetes clusters (e.g., on-premises and in the cloud, or several regions), you want batch jobs to use capacity across the fleet rather than only on a single cluster. *Multikueue* extends Kueue to multi-cluster: a single logical queue can distribute workloads across many clusters. Together with *Red Hat Advanced Cluster Management (ACM)*, you get a full multi-cluster scheduling story—ACM manages the cluster fleet and optional placement policies, while Multikueue handles queue-based admission and job dispatch across that fleet.
+
+=== Multikueue in a Nutshell
+
+Multikueue uses a *manager cluster* and one or more *worker clusters*:
+
+* **Manager cluster** — Runs Kueue and the Multikueue controllers. Users submit jobs here to LocalQueues that back ClusterQueues configured for Multikueue. The manager holds the queue, reserves quota, and *dispatches* workloads to worker clusters. It creates and monitors remote Workloads (and eventually Jobs) on workers and keeps status in sync.
+* **Worker clusters** — Each worker is a normal Kueue cluster with its own capacity and queues. The manager does not run workloads itself; it copies Workloads (and when one is admitted, the corresponding Job) to the chosen worker. The first worker to *admit* a workload “wins”; the manager then removes the workload from the other workers and tracks the job on the selected cluster until it finishes.
+
+So from a user’s perspective: submit a job to the manager as usual. Kueue queues it; when quota is available, Multikueue sends it to one or more workers; one worker admits it and runs the job. No change to the job spec is required.
+
+=== Dispatching and Cluster Selection
+
+Multikueue supports several *dispatching* strategies for choosing which worker clusters see a workload:
+
+* **AllAtOnce (default)** — The workload is sent to all worker clusters as soon as it has quota in the manager. The first cluster to admit it runs the job; others are cleaned up. This minimizes admission latency.
+* **Incremental** — Worker clusters are tried in rounds (e.g., a few at a time). If no cluster admits within a time window, more clusters are added in the next round. This can reduce load on worker clusters when many jobs are queued.
+* **External** — An external controller sets which worker clusters are *nominated* for each workload. Multikueue then only dispatches to those clusters. This allows custom placement logic—including integration with *placement* systems such as Open Cluster Management (OCM) Placement, used by ACM.
+
+The external dispatching mode is where integration with ACM’s placement and cluster selection fits: you can use ACM to decide *which* clusters are valid targets, and an external controller (or integration layer) can feed that into Multikueue’s nominated clusters.
+
+=== Using Multikueue with Red Hat Advanced Cluster Management
+
+*Red Hat Advanced Cluster Management for Kubernetes (ACM)* provides multi-cluster lifecycle, governance, and observability. It is built on *Open Cluster Management (OCM)* and exposes concepts such as *ManagedClusters*, *Placement*, and *PlacementDecision*. You can use ACM together with Multikueue to provide *multi-cluster scheduling* for batch workloads in the following way:
+
+* **Cluster discovery and management** — ACM discovers and manages your OpenShift (or Kubernetes) clusters as *managed clusters*. Those clusters can be registered as Multikueue *worker clusters*. So the set of workers Multikueue uses is the set of clusters you already manage with ACM (or a subset of them).
+* **Placement-driven selection** — OCM *Placement* selects a set of managed clusters based on predicates and priorities (e.g., region, labels, capacity). A *PlacementDecision* lists the chosen clusters. You can use this to decide which clusters are eligible for certain batch jobs—for example, “only GPU clusters in US-East.” With Multikueue’s *External* dispatching mode, an external controller can read PlacementDecisions (or ACM placement policies) and set the nominated worker clusters for each workload. Multikueue then dispatches only to those clusters, so placement and queue-based admission work together.
+* **Single control plane** — Users submit batch jobs to the manager cluster (which may be the ACM hub or a cluster that uses ACM-managed clusters as workers). Kueue and Multikueue handle queuing and cross-cluster dispatch; ACM handles cluster lifecycle, policies, and optional placement. The result is multi-cluster batch scheduling: one queue, many clusters, with capacity and placement under your control.
+
+In practice, you configure Kueue and Multikueue on the manager, register ACM-managed clusters as Multikueue workers, and optionally wire an external dispatcher to ACM Placement so that workload placement respects your multi-cluster policies.
+
 == Summary
 
-Kueue provides *scheduling and queuing* for batch workloads on Kubernetes and OpenShift by introducing a queue layer with quotas, flavors, and admission control. *ClusterQueues* define capacity pools and policies; *LocalQueues* give users a place to submit work; *ResourceFlavors* describe types of capacity; and *admission* controls when work can run. With these concepts in place, you can configure fair sharing, multi-tenant queues, and predictable behavior for HPC and batch jobs. Later sections in this showroom cover installing Kueue, defining queues and flavors, and integrating it with job frameworks and Multikueue for multi-cluster scenarios.
+Kueue provides *scheduling and queuing* for batch workloads on Kubernetes and OpenShift by introducing a queue layer with quotas, flavors, and admission control. *ClusterQueues* define capacity pools and policies; *LocalQueues* give users a place to submit work; *ResourceFlavors* describe types of capacity; and *admission* controls when work can run. With these concepts in place, you can configure fair sharing, multi-tenant queues, and predictable behavior for HPC and batch jobs. *Multikueue* extends Kueue to multi-cluster: a manager cluster queues and dispatches workloads to worker clusters, with dispatching modes (AllAtOnce, Incremental, or External) controlling which workers are tried. Used with *Red Hat Advanced Cluster Management (ACM)*, Multikueue’s worker set can be your ACM-managed clusters, and optional placement-driven selection (e.g., via OCM Placement and External dispatching) gives you multi-cluster scheduling that respects both queue capacity and placement policies. Later sections in this showroom cover installing Kueue, defining queues and flavors, and integrating with job frameworks and Multikueue.
