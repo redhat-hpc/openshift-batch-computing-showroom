@@ -1,6 +1,6 @@
 = Introduction to HPC and Batch Computing on OpenShift
 
-This page introduces high-performance computing (HPC) and batch computing in the context of Kubernetes and Red Hat OpenShift. You will learn how these workloads differ from traditional containerized applications and how the platform scheduler and ecosystem components support scale-out batch jobs.
+This workshop introduces high-performance computing (HPC) and batch computing in the context of Kubernetes and Red Hat OpenShift. You will learn how these workloads differ from traditional containerized applications and how the platform scheduler and ecosystem components support scale-out batch jobs.
 
 == How HPC and Batch Jobs Differ from Traditional Workloads
 
