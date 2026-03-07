@@ -1,3 +1,12 @@
+//// 
+prompt to composer-1.5
+
+Create a new asciidoc formatted page under pages/ that is the introduction to HPC and batch computing.
+Talk about how these kinds of jobs are different from traditional containerized workloads on Kubernetes and OpenShift.
+we need to talk about the kubernetes scheduler and its role in scale out batch computing with gang scheduling
+We want to introduce the concepts we will be talking about in later sections: kueue, multikueue, kubeflow training operator, spark and ray frameworks and operators, slurm operator 
+////
+
 = Introduction to HPC and Batch Computing on OpenShift
 
 This workshop introduces high-performance computing (HPC) and batch computing in the context of Kubernetes and Red Hat OpenShift. You will learn how these workloads differ from traditional containerized applications and how the platform scheduler and ecosystem components support scale-out batch jobs.
