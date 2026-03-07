@@ -1,4 +1,5 @@
 * xref:introduction-hpc-batch.adoc[Introduction to HPC and Batch Computing]
+* xref:kueue.adoc[Kueue: Scheduling and Queuing]
 
 * xref:module-01.adoc[1. RPM Native Container]
 ** xref:module-01.adoc#repositories[Repositories]

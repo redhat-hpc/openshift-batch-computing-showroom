@@ -1,0 +1,75 @@
+////
+prompt to composer-1.5
+
+make a asciidoc formatted page under pages/
+this content is part of a workshop on batch computing 
+the topic for this page is kueue
+introduce the kueue scheduling and queuing system, explain why it is needed and introduce the initial concepts that make it work
+////
+
+= Kueue: Scheduling and Queuing for Batch Workloads
+
+Kueue is a Kubernetes-native *job queue* that controls how batch and HPC workloads are *admitted* to the cluster. This page introduces why a queue layer is needed on top of the Kubernetes scheduler and outlines the core concepts that make Kueue work.
+
+== Why Kueue Is Needed
+
+The default Kubernetes scheduler places Pods onto nodes as soon as resources are available. For batch and HPC jobs, that behavior leads to problems:
+
+* **No admission control** — Every submitted job competes immediately for capacity. A large batch job can starve smaller jobs or cause resource fragmentation.
+* **No fair sharing** — There is no built-in way to give different teams or projects a share of cluster capacity or to prioritize certain workloads.
+* **No queue semantics** — Users expect to submit jobs to a *queue* and have them start when capacity allows, rather than having jobs fail or sit unscheduled indefinitely.
+* **Mismatch with batch lifecycle** — Batch jobs have a clear start and end. The system should hold them until there is enough capacity to run them (often with gang scheduling), then release them as a unit.
+
+Kueue adds a *queue layer* between job submission and the scheduler. It holds workloads in queues, respects quotas and capacity, and *admits* them only when the cluster can run them. The Kubernetes scheduler then places the admitted Pods. Kueue integrates with the scheduler and with job frameworks (e.g., Job API, Kubeflow, Ray) so that batch workloads get predictable, fair, and efficient scheduling.
+
+== Core Concepts
+
+Kueue organizes capacity and workloads around a few key resources. Understanding these gives you the foundation for configuring and using Kueue on OpenShift.
+
+=== ClusterQueue
+
+A *ClusterQueue* is a cluster-scoped resource that represents a *pool of capacity*. It defines:
+
+* **Resource quotas** — How much of each resource (CPU, memory, GPUs, etc.) this queue can use, often broken down by *resource flavor* (e.g., GPU nodes vs CPU-only nodes).
+* **Fair sharing** — How capacity is shared among multiple ClusterQueues (e.g., via cohorts and borrowing limits).
+* **Admission rules** — Which resource flavors can be used together and in what order.
+
+ClusterQueues are typically created and managed by *cluster or batch administrators*. Users do not submit jobs directly to a ClusterQueue; they submit to a *LocalQueue* that points to a ClusterQueue.
+
+=== LocalQueue
+
+A *LocalQueue* is a *namespace-scoped* resource that represents a queue for a tenant, team, or project. It:
+
+* **References a ClusterQueue** — All workloads in the LocalQueue draw capacity from that ClusterQueue.
+* **Groups related workloads** — Users submit jobs to a LocalQueue (e.g., `team-alpha`) so that workloads are organized by ownership or purpose.
+
+Users and applications submit batch jobs to a LocalQueue. Kueue then considers them for admission against the ClusterQueue’s quotas and policies.
+
+=== ResourceFlavor
+
+*ResourceFlavor* describes *what kind* of capacity exists in the cluster. It is usually tied to node characteristics, for example:
+
+* **Availability** — On-demand vs spot or preemptible.
+* **Hardware** — GPU model, CPU architecture (e.g., x86 vs ARM).
+* **Cost or tier** — Different “flavors” for different pricing or SLA.
+
+ClusterQueues define quotas *per ResourceFlavor*. When a workload requests, for example, “4 GPUs,” Kueue matches that to a flavor (e.g., `gpu-nvidia-a100`) and checks whether the ClusterQueue has quota for that flavor. ResourceFlavors let you separate capacity (e.g., GPU vs CPU-only) and apply different limits and policies to each.
+
+=== Admission
+
+*Admission* is the process by which Kueue decides that a workload is *allowed to run*. Until a workload is admitted, its Pods are not created or are held in a pending state. When Kueue admits a workload, it releases the job so that the Kubernetes scheduler can place the Pods.
+
+Admission typically involves:
+
+* **Quota check** — Does the ClusterQueue have enough quota (for the requested ResourceFlavors) for this workload?
+* **Admission checks** (optional) — Custom checks (e.g., cluster capacity, external approvals) that must pass before the workload can start.
+
+Once admitted, the workload consumes quota from the ClusterQueue until it finishes; then the quota is released for the next workload in the queue.
+
+=== Workload
+
+In Kueue, a *Workload* is the unit of work that is queued and admitted. For a Kubernetes *Job*, Kueue creates or manages a corresponding Workload that represents that job in the queue. The Workload tracks the job’s resource requests, which LocalQueue (and thus ClusterQueue) it belongs to, and its status (e.g., queued, admitted, finished). Job frameworks that integrate with Kueue (e.g., Kubeflow Training Operator, Ray) submit jobs in a way that creates these Workloads so they are subject to Kueue’s queuing and admission.
+
+== Summary
+
+Kueue provides *scheduling and queuing* for batch workloads on Kubernetes and OpenShift by introducing a queue layer with quotas, flavors, and admission control. *ClusterQueues* define capacity pools and policies; *LocalQueues* give users a place to submit work; *ResourceFlavors* describe types of capacity; and *admission* controls when work can run. With these concepts in place, you can configure fair sharing, multi-tenant queues, and predictable behavior for HPC and batch jobs. Later sections in this showroom cover installing Kueue, defining queues and flavors, and integrating it with job frameworks and Multikueue for multi-cluster scenarios.
