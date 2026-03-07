@@ -9,7 +9,7 @@ introduce the kueue scheduling and queuing system, explain why it is needed and 
 
 = Kueue: Scheduling and Queuing for Batch Workloads
 
-Kueue is a Kubernetes-native *job queue* that controls how batch and HPC workloads are *admitted* to the cluster. This page introduces why a queue layer is needed on top of the Kubernetes scheduler and outlines the core concepts that make Kueue work.
+Kueue is a Kubernetes-native *job queue* that controls how batch and HPC workloads are *admitted* to the cluster. This module introduces why a queue layer is needed on top of the Kubernetes scheduler and outlines the core concepts that make Kueue work.
 
 == Why Kueue Is Needed
 
