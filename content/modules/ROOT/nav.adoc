@@ -1,3 +1,5 @@
+* xref:introduction-hpc-batch.adoc[Introduction to HPC and Batch Computing]
+
 * xref:module-01.adoc[1. RPM Native Container]
 ** xref:module-01.adoc#repositories[Repositories]
 ** xref:module-01.adoc#software[Software]
