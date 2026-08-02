@@ -326,4 +326,4 @@ In this module you learned:
 
 The user experience stays simple: submit a job to a queue, and Multikueue finds the right cluster.
 
-In the next section, you will learn about the xref:kubeflow-training-operator.adoc[KubeFlow Training Operator] for distributed training workloads.
+In the next section, you will learn about xref:trainjob.adoc[Distributed Training with TrainJob] for distributed training workloads.

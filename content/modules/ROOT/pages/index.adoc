@@ -29,7 +29,7 @@ Each section introduces concepts, explains _why_ the technology matters for batc
 
 === Frameworks and Operators
 
-* xref:kubeflow-training-operator.adoc[KubeFlow Training Operator] -- Run distributed training jobs (PyTorch, MPI) using the KubeFlow Training Operator v2.
+* xref:trainjob.adoc[Distributed Training with TrainJob] -- Run distributed training jobs (PyTorch, MPI) using the TrainJob API.
 * xref:spark.adoc[Apache Spark on OpenShift] -- Deploy and run Spark applications using the Spark Operator with Kueue integration.
 * xref:ray.adoc[Ray on OpenShift] -- Deploy Ray clusters and submit RayJobs for distributed computing workloads.
 
