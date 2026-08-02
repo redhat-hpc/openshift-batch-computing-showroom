@@ -6,3 +6,5 @@
 
 * xref:secondary-schedulers-coscheduling.adoc[Secondary Schedulers and Coscheduling]
 
+* Frameworks and Operators
+** xref:jobset.adoc[JobSet: Multi-Job Workloads]
