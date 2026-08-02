@@ -6,7 +6,7 @@
 ** xref:multikueue.adoc[Multikueue: Multi-Cluster Scheduling]
 
 * Frameworks and Operators
-** xref:kubeflow-training-operator.adoc[KubeFlow Training Operator]
+** xref:kubeflow-training-operator.adoc[Distributed Training with TrainJob]
 ** xref:spark.adoc[Apache Spark on OpenShift]
 ** xref:ray.adoc[Ray on OpenShift]
 ** xref:jobset.adoc[JobSet: Multi-Job Workloads]
