@@ -67,7 +67,7 @@ When you have several OpenShift or Kubernetes clusters (e.g., on-premises and in
 
 === KubeFlow Training Operator
 
-The xref:kubeflow-training-operator.adoc[*KubeFlow Training Operator*] runs distributed training jobs (e.g., PyTorch, MPI) on Kubernetes.
+The xref:trainjob.adoc[*TrainJob*] API runs distributed training jobs (e.g., PyTorch, MPI) on Kubernetes.
 It defines custom resources for training jobs and handles coordination and lifecycle so that all worker Pods start together and the job completes or fails as a unit.
 
 === Apache Spark

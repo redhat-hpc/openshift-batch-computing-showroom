@@ -600,4 +600,4 @@ In this module you:
 * Integrated JobSet with *Kueue* for admission control and quota-based scheduling.
 * Compared JobSet concepts to *traditional HPC job arrays and steps*.
 
-In the next section, you will learn about xref:kubeflow-training-operator.adoc[KubeFlow Training Operator] for distributed training workloads.
+In the next section, you will learn about xref:trainjob.adoc[Distributed Training with TrainJob] for distributed training workloads.
