@@ -44,30 +44,50 @@ On Kubernetes and OpenShift, gang scheduling is not *yet* built into the default
 
 Understanding the role of the Kubernetes scheduler—and its limitations for batch—sets the stage for the queue systems and operators we use to run HPC and batch workloads at scale.
 
-== Concepts Covered in This Showroom
+== Concepts Covered in This Workshop
 
-The rest of this showroom explores the tools and patterns that make HPC and batch computing practical on OpenShift. The following concepts and components are introduced here and detailed in later sections.
+The rest of this workshop explores the tools and patterns that make HPC and batch computing practical on OpenShift.
+The following concepts and components are introduced here and detailed in later sections.
 
 === Kueue
 
-*Kueue* is a Kubernetes-native job queue that manages how batch jobs are *admitted* to the cluster. It holds jobs in queues, respects resource quotas and cluster capacity, and releases them so that the Kubernetes scheduler can place their Pods. Kueue integrates with the scheduler and with job frameworks to support fair sharing and gang-style scheduling.
+xref:kueue.adoc[*Kueue*] is a Kubernetes-native job queue that manages how batch jobs are _admitted_ to the cluster.
+It holds jobs in queues, respects resource quotas and cluster capacity, and releases them so that the Kubernetes scheduler can place their Pods.
+Kueue integrates with the scheduler and with job frameworks to support fair sharing and gang-style scheduling.
+
+=== Coscheduling and Secondary Schedulers
+
+The xref:secondary-schedulers-coscheduling.adoc[*coscheduling plugin*] provides gang scheduling by grouping Pods into PodGroups and scheduling them as a unit.
+It runs as a secondary scheduler alongside the default kube-scheduler.
 
 === Multikueue
 
-*Multikueue* extends Kueue to *multi-cluster* scenarios. When you have several OpenShift or Kubernetes clusters (e.g., on-premises and in the cloud), Multikueue allows a single logical queue to distribute work across clusters, improving utilization and enabling hybrid batch workloads.
+xref:multikueue.adoc[*Multikueue*] extends Kueue to _multi-cluster_ scenarios.
+When you have several OpenShift or Kubernetes clusters (e.g., on-premises and in the cloud), Multikueue allows a single logical queue to distribute work across clusters, improving utilization and enabling hybrid batch workloads.
 
-=== Kubeflow Training Operator
+=== KubeFlow Training Operator
 
-The *Kubeflow Training Operator* runs distributed machine learning training jobs (e.g., PyTorch, TensorFlow, MXNet) on Kubernetes. It defines custom resources for training jobs and handles gang scheduling and lifecycle so that all worker Pods start together and the job completes or fails as a unit.
+The xref:kubeflow-training-operator.adoc[*KubeFlow Training Operator*] runs distributed training jobs (e.g., PyTorch, MPI) on Kubernetes.
+It defines custom resources for training jobs and handles coordination and lifecycle so that all worker Pods start together and the job completes or fails as a unit.
 
-=== Spark and Ray
+=== Apache Spark
 
-*Apache Spark* and *Ray* are frameworks for distributed data processing and ML. On OpenShift they run via *operators* (e.g., Spark Operator, Ray Operator) that submit and manage Pods for drivers and workers. These operators work with the scheduler and, when used with Kueue, with the queue layer to schedule jobs in a coordinated way.
+xref:spark.adoc[*Apache Spark*] is a distributed data processing engine.
+On OpenShift it runs via the Spark Operator, which manages Spark applications as Kubernetes-native resources with driver and executor Pods.
 
-=== Slurm Operator
+=== Ray
 
-*Slurm* is a widely used HPC workload manager. The *Slurm Operator* brings Slurm’s scheduling and job model onto Kubernetes/OpenShift, allowing HPC users and applications that expect Slurm to run batch jobs on the same cluster as other Kubernetes workloads.
+xref:ray.adoc[*Ray*] is a distributed computing framework for Python.
+On OpenShift it runs via the KubeRay operator, which manages Ray clusters and jobs as Kubernetes resources.
 
----
+=== Slurm on OpenShift
 
-In the following sections you will see how to use these components on OpenShift to run HPC and batch workloads with proper queuing, gang scheduling, and resource management.
+xref:slurm-on-openshift.adoc[*Slurm*] is the most widely used HPC workload manager.
+The Slinky project brings Slurm to OpenShift, running the Slurm control plane and compute nodes as containers on the platform.
+
+=== Flux Framework on OpenShift
+
+xref:flux-operator.adoc[*Flux*] is a next-generation HPC resource management framework from Lawrence Livermore National Laboratory (LLNL).
+The Flux Operator deploys Flux MiniClusters on OpenShift, providing hierarchical scheduling, graph-based resource placement, and high-throughput job submission as part of the converged computing movement.
+
+In the following sections you will work hands-on with these components to run HPC and batch workloads on OpenShift with proper queuing, gang scheduling, and resource management.

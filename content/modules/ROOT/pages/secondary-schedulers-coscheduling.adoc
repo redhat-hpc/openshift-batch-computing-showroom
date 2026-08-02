@@ -1,76 +1,341 @@
-////
-prompt to composer-1.5
-
-make a asciidoc formatted page under pages/
-this content is part of a workshop on batch computing 
-the topic for this page is secondary schedulers and specifically the coscheduling plugin
-introduce the need for secondary schedulers in kubernetes and how it works
-how it can provide gang scheduling until it is natively supported in kube-scheduler
-introduce coscheduling plugin concepts like the podgroup and show how they work to provide gang scheduling
-conclude with the drawbacks to coscheduling
-////
-
 = Secondary Schedulers and the Coscheduling Plugin
 
-The default Kubernetes scheduler places Pods one at a time, as resources become available. For batch and HPC workloads that require *gang scheduling*—all Pods of a job scheduled together or none at all—this behavior is insufficient. *Secondary schedulers* and *scheduler plugins* extend or work alongside the kube-scheduler to provide gang semantics until they are natively supported. This module introduces why secondary schedulers are needed, how they work, and focuses on the *coscheduling* plugin and its *PodGroup* concept, then outlines the drawbacks of the coscheduling approach.
+The default Kubernetes scheduler places Pods one at a time, as resources become available.
+For batch and HPC workloads that require *gang scheduling* -- all Pods of a job scheduled together or none at all -- this behavior is insufficient.
+*Secondary schedulers* and *scheduler plugins* extend or work alongside the kube-scheduler to provide gang semantics.
+
+This module introduces why secondary schedulers are needed, how the coscheduling plugin and its PodGroup concept work, walks you through hands-on exercises, and outlines the drawbacks of the approach.
 
 == Why Secondary Schedulers Are Needed
 
-The kube-scheduler is designed for *independent* placement: each Pod is evaluated on its own, and the first Pod that fits gets scheduled. For a single replica or a small Deployment, that is efficient. For a distributed job that needs dozens or hundreds of Pods to run *as a unit*, it leads to:
+The kube-scheduler is designed for _independent_ placement: each Pod is evaluated on its own, and the first Pod that fits gets scheduled.
+For a distributed job that needs dozens or hundreds of Pods to run _as a unit_, this leads to:
 
-* **Resource fragmentation** — Some Pods get placed while others remain Pending. The job cannot make progress, but the scheduled Pods still hold resources.
-* **Starvation and deadlock** — Competing jobs can each get a subset of their Pods scheduled, so no job ever gets the full set it needs.
-* **Wasted capacity** — Partially scheduled gangs consume resources without producing useful work.
+* *Resource fragmentation* -- Some Pods get placed while others remain Pending.
+The job cannot make progress, but the scheduled Pods still hold resources.
+* *Starvation and deadlock* -- Competing jobs can each get a subset of their Pods scheduled, so no job ever gets the full set it needs.
+* *Wasted capacity* -- Partially scheduled gangs consume resources without producing useful work.
 
-*Secondary schedulers* (and scheduler *plugins*) address this by implementing scheduling logic that the default scheduler does not provide. They can run as a separate process that assigns Pods to nodes, or they can *extend* the kube-scheduler via the *Kubernetes Scheduling Framework* as a plugin that participates in the normal scheduling cycle. In both cases, the goal is to provide *gang scheduling*: either all Pods in a gang are placed, or none are, so that batch jobs only start when they can run to completion as a unit.
+*Secondary schedulers* address this by implementing scheduling logic that the default scheduler does not provide.
+They can run as a separate process, or they can _extend_ the kube-scheduler via the Kubernetes Scheduling Framework as a plugin.
 
-== Gang Scheduling Until Native Support
+On OpenShift, you can deploy a secondary scheduler using the https://www.redhat.com/en/blog/how-to-bring-your-own-scheduler-into-openshift-with-the-secondary-scheduler-operator[Secondary Scheduler Operator].
 
-*Gang scheduling* means treating a set of Pods as a single unit for scheduling. Until the kube-scheduler supports gang scheduling natively (e.g., via a built-in plugin or API), cluster operators and frameworks rely on:
+== How the Coscheduling Plugin Works
 
-* **Custom schedulers** — A separate scheduler process that selects nodes for Pods that require gang semantics. Pods are typically configured with a custom `schedulerName` so they are scheduled by this secondary scheduler instead of the default one.
-* **Scheduler plugins** — Extensions to the kube-scheduler that run in the same process and participate in the scheduling cycle. Plugins can *filter* nodes, *score* them, or *reserve* resources. A *coscheduling* plugin uses this mechanism to delay placing any Pod in a gang until the scheduler can place the *entire* gang.
-
-The coscheduling plugin is a prominent example of the plugin approach: it integrates with the standard scheduler and uses a *PodGroup* custom resource to define which Pods belong to the same gang. That way, gang scheduling is achieved without replacing the default scheduler, and it can work alongside other plugins and policies.
-
-== The Coscheduling Plugin and PodGroup
-
-The *coscheduling plugin* is a scheduler plugin (often used with the Kubernetes Scheduling Framework) that provides gang scheduling by grouping Pods into a *PodGroup* and scheduling the group as a whole.
+The *coscheduling plugin* is a scheduler plugin that provides gang scheduling by grouping Pods into a *PodGroup* and scheduling the group as a whole.
 
 === PodGroup
 
-A *PodGroup* is a custom resource that represents a *gang* of Pods that must be scheduled together. Typical fields include:
+A *PodGroup* is a custom resource that represents a _gang_ of Pods that must be scheduled together:
 
-* **MinMember** (or **minMember**) — The minimum number of Pods that must be schedulable before *any* Pod in the group is scheduled. Often set to the total size of the gang so that all-or-nothing semantics are enforced.
-* **Association with Pods** — Pods are linked to the PodGroup via a label (e.g., `pod-group.scheduling.x-k8s.io: <name>`) or an annotation. The coscheduling plugin uses this to identify which Pods belong to the same group.
-* **Status** — The PodGroup status reflects whether the group has enough schedulable Pods (e.g., *Schedulable* or *Pending*) so that controllers or users can see why a gang is not yet running.
+* *minMember* -- The minimum number of Pods that must be schedulable before _any_ Pod in the group is scheduled.
+* *Pod association* -- Pods are linked to the PodGroup via a label (`scheduling.x-k8s.io/pod-group: <name>`).
+* *Status* -- The PodGroup status reflects whether the group has enough schedulable Pods.
 
-When a Pod that belongs to a PodGroup is considered for scheduling, the plugin does *not* place it immediately. Instead, it checks whether *at least* `minMember` Pods from that PodGroup can *all* be placed at the same time. Only when that condition is satisfied does the plugin allow the scheduler to bind those Pods. As a result, either the required number of Pods in the group are scheduled together, or none of them are—achieving gang scheduling.
+=== Scheduling Flow
 
-=== How Coscheduling Works
+. A controller or user creates a *PodGroup* with a name and `minMember` (e.g., 4 for a 4-Pod job).
+. Pods are created with a label pointing to the PodGroup.
+. Pods enter the scheduling queue. The coscheduling plugin checks whether at least `minMember` Pods from that PodGroup can all be placed.
+. If yes, the plugin allows the scheduler to bind those Pods. If no, the Pods stay pending until the next cycle.
+. Either the required number of Pods are scheduled together, or none are -- gang scheduling.
 
-The flow is roughly:
+== Exercise 1: Deploying the Secondary Scheduler
 
-1. **Job or controller creates a PodGroup** — A higher-level controller (e.g., a training operator or a job framework) creates a PodGroup with a name and `minMember` (e.g., 64 for a 64-Pod job).
-2. **Pods are created with PodGroup membership** — Each Pod is labeled or annotated with the PodGroup name so the coscheduling plugin can associate it with the group.
-3. **Pods enter the scheduling queue** — When the kube-scheduler runs the coscheduling plugin, the plugin sees that the Pod belongs to a PodGroup and checks how many Pods in that group are currently pending and how many could be placed.
-4. **Gang check** — The plugin (conceptually) simulates or checks whether at least `minMember` Pods of the group can be scheduled. If yes, it allows those Pods to be scheduled; if no, it *permits* the Pod to be scheduled (so the scheduler can try) only when the gang condition is met, or it *rejects* the attempt so the Pod stays pending until the next cycle.
-5. **All-or-nothing binding** — Once the plugin allows the gang to proceed, the scheduler binds the Pods. Thus, gang scheduling is achieved: either the required minimum of Pods in the group are placed together, or none are.
+On OpenShift, the Secondary Scheduler Operator allows you to run a second scheduler alongside the default kube-scheduler.
+The coscheduling plugin runs as part of this secondary scheduler.
 
-Implementations may differ in detail (e.g., whether the plugin runs in the filter phase, reserve phase, or as a separate extension point), but the idea is the same: use PodGroup metadata to delay scheduling until the whole gang can be placed.
+NOTE: This exercise assumes the Secondary Scheduler Operator is already installed on your cluster.
+If it is not, install it from OperatorHub.
+
+=== Configure the secondary scheduler with the coscheduling plugin
+
+. Create a namespace for the secondary scheduler if one does not exist:
++
+[source,bash,role=execute]
+----
+oc new-project secondary-scheduler
+----
+
+. Create a `KubeSchedulerConfiguration` ConfigMap that enables the coscheduling plugin:
++
+[source,bash,role=execute]
+----
+cat <<EOF | oc apply -f -
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: secondary-scheduler-config
+  namespace: secondary-scheduler
+data:
+  config.yaml: |
+    apiVersion: kubescheduler.config.k8s.io/v1
+    kind: KubeSchedulerConfiguration
+    leaderElection:
+      leaderElect: false
+    profiles:
+      - schedulerName: secondary-scheduler
+        plugins:
+          multiPoint:
+            enabled:
+              - name: Coscheduling
+        pluginConfig:
+          - name: Coscheduling
+            args:
+              permitWaitingTimeSeconds: 30
+EOF
+----
++
+The `permitWaitingTimeSeconds` controls how long the scheduler waits for all gang members to become schedulable before giving up on that cycle.
+
+. Create a `SecondaryScheduler` custom resource to deploy the scheduler:
++
+[source,bash,role=execute]
+----
+cat <<EOF | oc apply -f -
+apiVersion: operator.openshift.io/v1
+kind: SecondaryScheduler
+metadata:
+  name: cluster
+  namespace: secondary-scheduler
+spec:
+  schedulerConfig: secondary-scheduler-config
+  schedulerImage: registry.k8s.io/scheduler-plugins/kube-scheduler:v0.28.9
+EOF
+----
+
+. Verify the secondary scheduler Pod is running:
++
+[source,bash,role=execute]
+----
+oc get pods -n secondary-scheduler
+----
++
+You should see a scheduler Pod in `Running` state.
+
+== Exercise 2: Gang Scheduling with PodGroups
+
+Now that the secondary scheduler with the coscheduling plugin is running, you can create PodGroups and submit jobs that require gang scheduling.
+
+=== Create a namespace for the exercises
+
+. Create or switch to the batch-demo namespace:
++
+[source,bash,role=execute]
+----
+oc new-project batch-demo --skip-config-update || oc project batch-demo
+----
+
+=== Create a PodGroup
+
+. Create a PodGroup that requires 4 Pods to be scheduled together:
++
+[source,bash,role=execute]
+----
+cat <<EOF | oc apply -f -
+apiVersion: scheduling.x-k8s.io/v1alpha1
+kind: PodGroup
+metadata:
+  name: gang-job-group
+  namespace: batch-demo
+spec:
+  minMember: 4
+  scheduleTimeoutSeconds: 120
+EOF
+----
++
+The `minMember: 4` means _all 4 Pods_ must be schedulable simultaneously, or none will be scheduled.
+The `scheduleTimeoutSeconds` sets how long the PodGroup waits before timing out entirely.
+
+. Verify the PodGroup:
++
+[source,bash,role=execute]
+----
+oc get podgroups -n batch-demo
+----
+
+=== Submit a gang-scheduled job
+
+. Create a Job with 4 parallel Pods that use the secondary scheduler and reference the PodGroup:
++
+[source,bash,role=execute]
+----
+cat <<EOF | oc apply -f -
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: gang-job
+  namespace: batch-demo
+spec:
+  parallelism: 4
+  completions: 4
+  template:
+    metadata:
+      labels:
+        scheduling.x-k8s.io/pod-group: gang-job-group
+    spec:
+      schedulerName: secondary-scheduler
+      containers:
+        - name: worker
+          image: registry.access.redhat.com/ubi9/ubi-minimal:latest
+          command:
+            - sh
+            - -c
+            - |
+              echo "Gang member $(hostname) started at $(date)"
+              sleep 30
+              echo "Gang member $(hostname) finished at $(date)"
+          resources:
+            requests:
+              cpu: "500m"
+              memory: "256Mi"
+      restartPolicy: Never
+EOF
+----
++
+Key elements:
++
+* `schedulerName: secondary-scheduler` -- Routes these Pods to the coscheduling-enabled scheduler instead of the default.
+* `scheduling.x-k8s.io/pod-group: gang-job-group` -- Associates each Pod with the PodGroup.
+
+. Watch the Pods. They should all start at approximately the same time:
++
+[source,bash,role=execute]
+----
+oc get pods -n batch-demo -l scheduling.x-k8s.io/pod-group=gang-job-group -w
+----
++
+Press `Ctrl+C` once all Pods are Running or Completed.
+
+. Verify that all 4 Pods started together by comparing their start times:
++
+[source,bash,role=execute]
+----
+oc get pods -n batch-demo -l scheduling.x-k8s.io/pod-group=gang-job-group \
+  -o custom-columns=NAME:.metadata.name,START:.status.startTime,STATUS:.status.phase
+----
++
+The start times should be very close together, confirming gang scheduling behavior.
+
+. Check the PodGroup status:
++
+[source,bash,role=execute]
+----
+oc get podgroup gang-job-group -n batch-demo -o yaml
+----
++
+Look at the `status` section -- it shows the scheduling state of the group.
+
+== Exercise 3: Observing Gang Scheduling Failure
+
+To see the _all-or-nothing_ behavior, you can create a PodGroup that cannot be fully satisfied.
+
+. Create a PodGroup with a high minMember:
++
+[source,bash,role=execute]
+----
+cat <<EOF | oc apply -f -
+apiVersion: scheduling.x-k8s.io/v1alpha1
+kind: PodGroup
+metadata:
+  name: impossible-group
+  namespace: batch-demo
+spec:
+  minMember: 100
+  scheduleTimeoutSeconds: 60
+EOF
+----
+
+. Submit a job that only creates 3 Pods but requires 100 in the PodGroup:
++
+[source,bash,role=execute]
+----
+cat <<EOF | oc apply -f -
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: impossible-job
+  namespace: batch-demo
+spec:
+  parallelism: 3
+  completions: 3
+  template:
+    metadata:
+      labels:
+        scheduling.x-k8s.io/pod-group: impossible-group
+    spec:
+      schedulerName: secondary-scheduler
+      containers:
+        - name: worker
+          image: registry.access.redhat.com/ubi9/ubi-minimal:latest
+          command: ["sh", "-c", "echo 'This should never run'; sleep 10"]
+          resources:
+            requests:
+              cpu: "100m"
+              memory: "64Mi"
+      restartPolicy: Never
+EOF
+----
+
+. Check the Pods -- they should remain in *Pending* state because the gang condition (100 members) can never be met:
++
+[source,bash,role=execute]
+----
+oc get pods -n batch-demo -l scheduling.x-k8s.io/pod-group=impossible-group
+----
+
+. Check the scheduler events to see why:
++
+[source,bash,role=execute]
+----
+oc get events -n batch-demo --field-selector reason=Unschedulable | tail -5
+----
+
+. Clean up the impossible job:
++
+[source,bash,role=execute]
+----
+oc delete job impossible-job -n batch-demo
+oc delete podgroup impossible-group -n batch-demo
+----
 
 == Drawbacks of Coscheduling
 
-Using the coscheduling plugin (or a custom secondary scheduler) for gang scheduling has several drawbacks:
+Using the coscheduling plugin for gang scheduling has several drawbacks to be aware of:
 
-* **Not yet native to kube-scheduler** — Coscheduling is implemented as an out-of-tree or custom plugin and a separate PodGroup CRD. You must install and maintain the plugin and the CRD, and upgrade them as the Kubernetes Scheduling Framework evolves. Native support in kube-scheduler would reduce this burden.
-* **Coordination and correctness** — The plugin must correctly count pending Pods, respect `minMember`, and avoid races where some Pods are bound and others are not. Edge cases (e.g., PodGroup deleted while Pods are pending, or partial failures) require careful handling.
-* **Starvation and priority** — If the cluster never has enough free capacity to schedule a large gang, the entire PodGroup stays pending. Without integration with a queue (e.g., Kueue) or priority mechanisms, large jobs can block smaller ones or sit indefinitely.
-* **Operator and framework dependency** — Job frameworks and operators must create PodGroups and label Pods correctly. Misconfiguration (wrong label, missing PodGroup, or incorrect `minMember`) leads to Pods that never schedule or that schedule without gang semantics.
-* **Resource efficiency vs fairness** — Holding back a whole gang until capacity is free can improve utilization by avoiding partially scheduled jobs, but it can also reduce throughput if many small gangs could run in the gaps that one large gang is waiting for. Tuning and queue policies are often needed.
+* *Not native to kube-scheduler* -- Coscheduling is an out-of-tree plugin with its own CRD.
+You must install and maintain the plugin and upgrade it as the Kubernetes Scheduling Framework evolves.
+* *Coordination and correctness* -- The plugin must correctly count pending Pods, respect `minMember`, and avoid races where some Pods are bound and others are not.
+Edge cases (e.g., PodGroup deleted while Pods are pending, or partial failures) require careful handling.
+* *Starvation and priority* -- If the cluster never has enough free capacity to schedule a large gang, the entire PodGroup stays pending indefinitely.
+Without integration with a queue (e.g., Kueue) or priority mechanisms, large jobs can block smaller ones.
+* *Operator and framework dependency* -- Job frameworks and operators must create PodGroups and label Pods correctly.
+Misconfiguration leads to Pods that never schedule or that schedule without gang semantics.
+* *Resource efficiency vs fairness* -- Holding back a whole gang until capacity is free can improve utilization by avoiding partially scheduled jobs, but it can reduce throughput if many small jobs could run in the gaps.
 
-For these reasons, coscheduling is a practical way to get gang scheduling today, but long-term, native scheduler support combined with a queue layer (such as Kueue) for admission and fairness is the direction the ecosystem is moving.
+For these reasons, coscheduling is a practical way to get gang scheduling today, but native scheduler support combined with a queue layer (such as Kueue) is the direction the ecosystem is moving.
+
+== Clean Up
+
+. Remove all resources created in these exercises:
++
+[source,bash,role=execute]
+----
+oc delete jobs --all -n batch-demo
+oc delete podgroups --all -n batch-demo
+----
 
 == Summary
 
-*Secondary schedulers* and *scheduler plugins* address the need for *gang scheduling* on Kubernetes when the default scheduler does not support it natively. The *coscheduling plugin* uses a *PodGroup* custom resource to group Pods and only allows scheduling when a minimum number of Pods in the group can be placed together, providing all-or-nothing semantics. This enables batch and HPC jobs to run as a unit but comes with drawbacks: extra components to maintain, dependency on correct PodGroup and labeling, possible starvation, and the need for integration with queuing and priority. Understanding coscheduling helps you evaluate when to use it and how it fits with queue systems like Kueue and with future native gang scheduling in the kube-scheduler.
+Secondary schedulers and scheduler plugins address the need for *gang scheduling* on Kubernetes when the default scheduler does not support it natively.
+
+In this module you:
+
+* Deployed the *Secondary Scheduler Operator* with the *coscheduling plugin* enabled.
+* Created *PodGroups* that define which Pods must be co-scheduled.
+* Submitted jobs that were *gang-scheduled* -- all Pods started together.
+* Observed the *all-or-nothing* behavior when a gang condition could not be met.
+* Reviewed the *drawbacks* of coscheduling, including maintenance burden, starvation risks, and the need for queue integration.
+
+In the next section, you will learn about xref:multikueue.adoc[Multikueue] for multi-cluster batch scheduling with ACM.

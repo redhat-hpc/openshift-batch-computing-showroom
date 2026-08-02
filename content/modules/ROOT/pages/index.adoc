@@ -1,34 +1,44 @@
 = {lab_name}
 
-This workshop is designed to teach concepts around batch, grid, and high-performance computing (HPC) on OpenShift.
+Welcome to the *Batch Computing on OpenShift* workshop.
 
-Topics span both *cloud-native* approaches (Kubernetes-native batch APIs, Jobs, CronJobs, and ecosystem operators) 
-and *traditional HPC/HTC* schedulers and runtimes (e.g. Slurm, PBS, HTCondor, Grid Engine) integrated with or 
-migrated to OpenShift—so you can run scientific, analytics, and enterprise batch workloads the way that fits your stack.
+This workshop teaches you how to run high-performance computing (HPC), batch, and distributed computing workloads on Red Hat OpenShift.
+You will work hands-on with cloud-native scheduling, queuing, and framework operators that bring traditional HPC capabilities to Kubernetes.
 
-=== Lab structure
+== Who is this for?
 
-Wether you are writing a lab
+* Platform engineers evaluating OpenShift for HPC and batch workloads
+* HPC administrators modernizing scheduling infrastructure
+* Data engineers and scientists running distributed computing frameworks
+* Anyone exploring how Kubernetes-native tools compare to traditional HPC schedulers
 
-* First, we will build a monolithic application already compiled as RPM packages and put it into a container. This will allow us to deploy the application, copy it between machines, and update it separately from the operating system. This process affords us a portable and easily maintained component instead of tightly coupling the application with your operating system maintenance.
+== What you will learn
 
-* In closing we will build a second container on a different operating system version that makes an application not packaged into RPMs. This will be similar to a web application deployment, positioning the correct files at the right locations. To do this, we will pull a project from GitHub and position the component files within our container image. The purpose of this is to achieve a portable application container that can deploy on several different versions of Red Hat Enterprise Linux. This also provides the benefit of decoupling your application maintenance, which would all happen by building new containers versus operating system maintenance. The container is no longer reliant on the operating system installed on the machine where the application is deployed.
+This workshop is organized into progressive sections.
+Each section introduces concepts, explains _why_ the technology matters for batch and HPC, and provides hands-on exercises.
 
-. Now let's examine this cluster a bit more by describing the cluster (the `$GUID` environment variable is already set for you so you can immediately describe your individual cluster):
-+
-[source,sh,role=execute]
-----
-podman ps
-----
-+
-.Sample Output
-[source,texinfo,subs="attributes"]
-----
-CONTAINER ID  IMAGE                        COMMAND           CREATED      STATUS      PORTS                 NAMES
-2dcfee9e50c4  docker.io/library/httpd:2.4  httpd-foreground  3 hours ago  Up 3 hours  0.0.0.0:8080->80/tcp  showroom-httpd
-----
+=== Foundations
 
-=== Lab Access
+* xref:introduction-hpc-batch.adoc[Introduction to HPC and Batch Computing] -- How batch and HPC workloads differ from traditional containerized applications, the role of the Kubernetes scheduler, and an overview of the ecosystem.
+
+=== Scheduling and Queuing
+
+* xref:kueue.adoc[Kueue: Scheduling and Queuing] -- Set up cluster queues, submit batch jobs, configure priority and preemption, and understand how Kueue compares to traditional HPC schedulers.
+* xref:secondary-schedulers-coscheduling.adoc[Secondary Schedulers and Coscheduling] -- Deploy the coscheduling plugin for gang scheduling, create PodGroups, and understand when and why you need a secondary scheduler.
+* xref:multikueue.adoc[Multikueue: Multi-Cluster Scheduling] -- Extend Kueue across multiple clusters using Red Hat Advanced Cluster Management for multi-cluster batch job dispatch.
+
+=== Frameworks and Operators
+
+* xref:kubeflow-training-operator.adoc[KubeFlow Training Operator] -- Run distributed training jobs (PyTorch, MPI) using the KubeFlow Training Operator v2.
+* xref:spark.adoc[Apache Spark on OpenShift] -- Deploy and run Spark applications using the Spark Operator with Kueue integration.
+* xref:ray.adoc[Ray on OpenShift] -- Deploy Ray clusters and submit RayJobs for distributed computing workloads.
+
+=== Traditional HPC on OpenShift
+
+* xref:slurm-on-openshift.adoc[Slurm on OpenShift] -- Run Slurm workload manager on OpenShift using the Slinky project, bridging traditional HPC and cloud-native platforms.
+* xref:flux-operator.adoc[Flux Framework on OpenShift] -- Deploy LLNL's next-generation Flux scheduler on OpenShift via the Flux Operator, with hierarchical scheduling and graph-based resource management.
+
+== Lab access
 
 The terminal window to your right is *already* logged into the lab environment as the `{ssh_user}` user via `ssh`.
 All steps of this lab are to be completed as the `{ssh_user}` user.
