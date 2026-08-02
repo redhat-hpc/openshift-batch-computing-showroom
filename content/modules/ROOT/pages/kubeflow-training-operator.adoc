@@ -1,0 +1,300 @@
+= KubeFlow Training Operator
+
+The *KubeFlow Training Operator* (KFT) provides Kubernetes-native APIs for running distributed training and fine-tuning jobs.
+It manages the lifecycle of training workloads -- creating the right number of Pods, coordinating their startup, handling failures, and cleaning up when the job completes.
+
+This module introduces the Training Operator v2, its custom resources, and how it supports distributed training frameworks including *PyTorch* and *MPI* on OpenShift.
+
+== Why a Training Operator?
+
+Running distributed training on Kubernetes without a dedicated operator requires you to:
+
+* Manually create Pods, Services, and ConfigMaps for each training worker
+* Handle coordination between workers (who is the master? what are the peer addresses?)
+* Detect and handle partial failures (one worker crashes -- do you restart or abort?)
+* Manage cleanup after training completes
+
+The Training Operator automates all of this.
+You define a training job as a custom resource, and the operator handles the rest -- much like how a traditional HPC scheduler handles MPI job launch and teardown.
+
+== Core Concepts
+
+=== TrainJob (v2 API)
+
+The Training Operator v2 introduces *TrainJob* as the primary custom resource for submitting training work.
+A TrainJob defines:
+
+* *Training runtime* -- Which framework to use (PyTorch, MPI, etc.) and how to configure it.
+* *Model and dataset* -- References to the model to train and the data to use.
+* *Compute resources* -- How many workers, what resources each needs.
+* *Trainer configuration* -- Hyperparameters, environment variables, and training-specific settings.
+
+=== Training Runtimes
+
+A *ClusterTrainingRuntime* (cluster-scoped) or *TrainingRuntime* (namespace-scoped) defines a reusable template for training jobs.
+It specifies:
+
+* The framework (PyTorch distributed, MPI, etc.)
+* The Pod template for workers (and master/launcher if applicable)
+* Default resource requests and limits
+* Gang scheduling integration
+
+Runtimes let administrators define approved training configurations that users can reference without needing to specify every detail.
+
+=== Supported Frameworks
+
+The Training Operator v2 supports:
+
+* *PyTorch Distributed* -- Uses `torchrun` / `torch.distributed` for data-parallel and model-parallel training.
+The operator creates workers and sets up the rendezvous (peer discovery) so that `torch.distributed.init_process_group()` works automatically.
+* *MPI* -- Uses a launcher/worker pattern.
+The operator creates an MPI launcher Pod that runs `mpirun`/`mpiexec` across worker Pods.
+This is the same pattern used in HPC: one launcher, many workers, MPI for communication.
+* *TensorFlow* -- Parameter server or multi-worker strategies.
+* *Other frameworks* -- Extensible to additional runtimes via CRDs.
+
+NOTE: MPI support in the Training Operator v2 is being actively developed.
+Red Hat Engineering is working on MVP MPI support for customer use cases of MPI on OpenShift.
+
+== Exercise 1: Creating a Distributed PyTorch Training Job
+
+In this exercise you will create a distributed PyTorch training job using the Training Operator.
+
+=== Prerequisites
+
+Ensure the Training Operator is installed on your cluster.
+
+. Verify the operator is running:
++
+[source,bash,role=execute]
+----
+oc get pods -n kubeflow
+----
++
+You should see the training-operator Pod in `Running` state.
+
+. Create a namespace for training:
++
+[source,bash,role=execute]
+----
+oc new-project training-demo --skip-config-update || oc project training-demo
+----
+
+=== Create a PyTorch TrainJob
+
+. Create a simple distributed PyTorch training job:
++
+[source,bash,role=execute]
+----
+cat <<EOF | oc apply -f -
+apiVersion: kubeflow.org/v2alpha1
+kind: TrainJob
+metadata:
+  name: pytorch-distributed-demo
+  namespace: training-demo
+spec:
+  runtimeRef:
+    name: torch-distributed
+  trainer:
+    image: docker.io/kubeflowkatib/pytorch-mnist:v0.17.0
+    numNodes: 4
+    resourcesPerNode:
+      requests:
+        cpu: "1"
+        memory: "2Gi"
+EOF
+----
++
+This creates a 4-node distributed PyTorch training job.
+The operator will:
++
+* Create 4 worker Pods (node-0 through node-3).
+* Configure `torchrun` with the correct `--nnodes`, `--nproc_per_node`, and rendezvous endpoint.
+* Coordinate startup so all workers connect before training begins.
+* Monitor for completion or failure.
+
+. Watch the training Pods:
++
+[source,bash,role=execute]
+----
+oc get pods -n training-demo -l training.kubeflow.org/trainjob-name=pytorch-distributed-demo -w
+----
++
+Press `Ctrl+C` once all Pods are Running.
+
+. Check the TrainJob status:
++
+[source,bash,role=execute]
+----
+oc get trainjob pytorch-distributed-demo -n training-demo -o yaml
+----
++
+The status section shows the training progress and conditions.
+
+. View the logs from one of the workers:
++
+[source,bash,role=execute]
+----
+oc logs -n training-demo -l training.kubeflow.org/trainjob-name=pytorch-distributed-demo --tail=20
+----
+
+== Exercise 2: Using a ClusterTrainingRuntime
+
+ClusterTrainingRuntimes let administrators define approved training configurations.
+Users reference these runtimes in their TrainJobs without needing to know all the infrastructure details.
+
+. Examine the available ClusterTrainingRuntimes:
++
+[source,bash,role=execute]
+----
+oc get clustertrainingruntimes
+----
+
+. Look at the details of a runtime:
++
+[source,bash,role=execute]
+----
+oc get clustertrainingruntime torch-distributed -o yaml
+----
++
+This shows the Pod templates, framework configuration, and defaults that the runtime provides.
+
+. Create a TrainJob that references this runtime with custom overrides:
++
+[source,bash,role=execute]
+----
+cat <<EOF | oc apply -f -
+apiVersion: kubeflow.org/v2alpha1
+kind: TrainJob
+metadata:
+  name: custom-training
+  namespace: training-demo
+spec:
+  runtimeRef:
+    name: torch-distributed
+  trainer:
+    image: docker.io/kubeflowkatib/pytorch-mnist:v0.17.0
+    numNodes: 2
+    resourcesPerNode:
+      requests:
+        cpu: "2"
+        memory: "4Gi"
+    env:
+      - name: EPOCHS
+        value: "5"
+      - name: BATCH_SIZE
+        value: "64"
+EOF
+----
+
+. Monitor the job:
++
+[source,bash,role=execute]
+----
+oc get trainjob -n training-demo
+oc get pods -n training-demo -l training.kubeflow.org/trainjob-name=custom-training
+----
+
+== Exercise 3: MPI Training Jobs
+
+MPI (Message Passing Interface) is the standard communication library for HPC applications.
+The Training Operator can run MPI jobs using the launcher/worker pattern -- identical to how `mpirun` works on a traditional HPC cluster.
+
+NOTE: MPI support in Training Operator v2 may require the MPI runtime to be available.
+Check your cluster's available ClusterTrainingRuntimes.
+
+. Create an MPI-based training job:
++
+[source,bash,role=execute]
+----
+cat <<EOF | oc apply -f -
+apiVersion: kubeflow.org/v2alpha1
+kind: TrainJob
+metadata:
+  name: mpi-job-demo
+  namespace: training-demo
+spec:
+  runtimeRef:
+    name: mpi-distributed
+  trainer:
+    image: mpioperator/mpi-pi:latest
+    numNodes: 4
+    resourcesPerNode:
+      requests:
+        cpu: "1"
+        memory: "1Gi"
+EOF
+----
++
+The operator creates:
++
+* One *launcher* Pod that runs `mpirun` (or `mpiexec`).
+* Four *worker* Pods that the launcher can SSH into or connect to via MPI.
+* The necessary SSH keys and hostfile configuration.
+
+. Watch the MPI job progress:
++
+[source,bash,role=execute]
+----
+oc get pods -n training-demo -l training.kubeflow.org/trainjob-name=mpi-job-demo
+----
+
+. View the launcher logs to see MPI output:
++
+[source,bash,role=execute]
+----
+oc logs -n training-demo -l training.kubeflow.org/trainjob-name=mpi-job-demo,training.kubeflow.org/replica-type=launcher
+----
+
+== Kueue Integration
+
+The Training Operator integrates with Kueue for admission control.
+When Kueue is installed, TrainJobs can be submitted to a LocalQueue just like regular Jobs.
+
+To use Kueue with training jobs, add the queue label:
+
+[source,yaml]
+----
+apiVersion: kubeflow.org/v2alpha1
+kind: TrainJob
+metadata:
+  name: queued-training
+  namespace: training-demo
+  labels:
+    kueue.x-k8s.io/queue-name: user-queue
+spec:
+  runtimeRef:
+    name: torch-distributed
+  trainer:
+    image: docker.io/kubeflowkatib/pytorch-mnist:v0.17.0
+    numNodes: 4
+    resourcesPerNode:
+      requests:
+        cpu: "2"
+        memory: "4Gi"
+----
+
+Kueue will hold the training job in the queue until the ClusterQueue has enough quota to run all 4 workers simultaneously, providing gang-scheduling-like behavior through admission control.
+
+== Clean Up
+
+. Remove all training resources:
++
+[source,bash,role=execute]
+----
+oc delete trainjobs --all -n training-demo
+----
+
+== Summary
+
+The KubeFlow Training Operator provides Kubernetes-native APIs for distributed training workloads.
+
+In this module you:
+
+* Understood *why a training operator is needed* -- Automating Pod creation, coordination, failure handling, and cleanup for distributed training.
+* Created a distributed *PyTorch training job* using the TrainJob API.
+* Used *ClusterTrainingRuntimes* to leverage administrator-defined training configurations.
+* Explored *MPI training jobs* using the launcher/worker pattern familiar to HPC users.
+* Learned how the Training Operator integrates with *Kueue* for admission control.
+
+In the next section, you will learn about xref:spark.adoc[Apache Spark on OpenShift] for distributed data processing workloads.

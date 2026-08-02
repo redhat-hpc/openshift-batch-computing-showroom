@@ -1,8 +1,15 @@
 * xref:introduction-hpc-batch.adoc[Introduction to HPC and Batch Computing]
 
-* xref:kueue.adoc[Kueue: Scheduling and Queuing]
-** xref:kueue.adoc#core_concepts[Core Concepts]
-** xref:kueue.adoc#multikueue_acm[Multikueue with ACM]
+* Scheduling and Queuing
+** xref:kueue.adoc[Kueue: Scheduling and Queuing]
+** xref:secondary-schedulers-coscheduling.adoc[Secondary Schedulers and Coscheduling]
+** xref:multikueue.adoc[Multikueue: Multi-Cluster Scheduling]
 
-* xref:secondary-schedulers-coscheduling.adoc[Secondary Schedulers and Coscheduling]
+* Frameworks and Operators
+** xref:kubeflow-training-operator.adoc[KubeFlow Training Operator]
+** xref:spark.adoc[Apache Spark on OpenShift]
+** xref:ray.adoc[Ray on OpenShift]
 
+* Traditional HPC on OpenShift
+** xref:slurm-on-openshift.adoc[Slurm on OpenShift]
+** xref:flux-operator.adoc[Flux Framework on OpenShift]
