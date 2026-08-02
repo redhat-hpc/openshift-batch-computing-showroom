@@ -294,41 +294,223 @@ oc get rayjob ray-batch-job -n ray-demo -o yaml | grep -A10 "status:"
 +
 Because `shutdownAfterJobFinishes: true`, the Ray cluster will be automatically deleted after the job completes (after the TTL expires).
 
-== Kueue Integration
+== Exercise 3: Running a RayJob with Kueue
 
 KubeRay integrates with Kueue for admission control.
-When Kueue is enabled, RayJobs and RayClusters can be submitted to a LocalQueue.
-Kueue will hold the workload until the ClusterQueue has sufficient quota to run the entire Ray cluster (head + workers).
+When Kueue manages a RayJob, the entire Ray cluster (head + all workers) is treated as a single workload.
+Kueue holds the job in a *suspended* state until the ClusterQueue has sufficient quota, then unsuspends it -- providing gang-scheduling-like behavior where either the full cluster starts or nothing does.
 
-To use Kueue with Ray, add the queue label:
+=== How It Works
 
-[source,yaml]
+The integration relies on three mechanisms:
+
+* *Queue selection* -- A label on the RayJob tells Kueue which LocalQueue to submit to: `kueue.x-k8s.io/queue-name: user-queue`.
+* *Suspend control* -- Kueue manages the `spec.suspend` field. The RayJob starts suspended and Kueue sets it to `false` once admitted.
+* *Gang admission* -- Kueue sums the resource requests across the head and all worker groups. The job is only admitted when the full amount is available.
+
+There are a few constraints when using RayJobs with Kueue:
+
+* `shutdownAfterJobFinishes` must be `true` -- Kueue needs the cluster to clean up so quota is released.
+* The RayJob must create its own cluster (you cannot reference an existing RayCluster).
+
+=== Prerequisites
+
+This exercise assumes Kueue is already installed and that you have a ClusterQueue configured.
+If you completed the xref:kueue.adoc[Kueue module], the `cluster-queue` ClusterQueue is already available.
+
+. Create a LocalQueue in the `ray-demo` namespace that points to the existing ClusterQueue:
++
+[source,bash,role=execute]
 ----
+cat <<EOF | oc apply -f -
+apiVersion: kueue.x-k8s.io/v1beta1
+kind: LocalQueue
+metadata:
+  namespace: ray-demo
+  name: ray-queue
+spec:
+  clusterQueue: cluster-queue
+EOF
+----
+
+. Verify the LocalQueue is active:
++
+[source,bash,role=execute]
+----
+oc get localqueues -n ray-demo
+----
+
+=== Submit a RayJob Through Kueue
+
+. Create a ConfigMap with a sample Ray application:
++
+[source,bash,role=execute]
+----
+cat <<EOF | oc apply -f -
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: ray-kueue-code
+  namespace: ray-demo
+data:
+  sample_code.py: |
+    import ray
+    import time
+    import socket
+
+    ray.init()
+
+    @ray.remote
+    def compute_task(task_id):
+        hostname = socket.gethostname()
+        print(f"Task {task_id} running on {hostname}")
+        time.sleep(3)
+        result = sum(i * i for i in range(50000))
+        return {"task_id": task_id, "host": hostname, "result": result}
+
+    futures = [compute_task.remote(i) for i in range(10)]
+    results = ray.get(futures)
+
+    print("\n=== Results ===")
+    for r in sorted(results, key=lambda x: x["task_id"]):
+        print(f"Task {r['task_id']} ran on {r['host']}")
+
+    hosts = set(r["host"] for r in results)
+    print(f"\nTasks distributed across {len(hosts)} nodes: {hosts}")
+    print("Kueue-managed Ray job completed successfully!")
+EOF
+----
+
+. Submit a RayJob with the Kueue queue label:
++
+[source,bash,role=execute]
+----
+cat <<EOF | oc apply -f -
 apiVersion: ray.io/v1
 kind: RayJob
 metadata:
-  name: queued-ray-job
+  name: ray-kueue-job
   namespace: ray-demo
   labels:
-    kueue.x-k8s.io/queue-name: user-queue
+    kueue.x-k8s.io/queue-name: ray-queue  # <1>
 spec:
-  entrypoint: "python /home/ray/script.py"
+  suspend: true  # <2>
+  shutdownAfterJobFinishes: true  # <3>
+  ttlSecondsAfterFinished: 300
+  entrypoint: "python /home/ray/sample_code.py"
   rayClusterSpec:
-    # ... cluster spec ...
+    rayVersion: '2.37.0'
+    headGroupSpec:
+      rayStartParams:
+        dashboard-host: '0.0.0.0'
+      template:
+        spec:
+          containers:
+            - name: ray-head
+              image: rayproject/ray:2.37.0
+              resources:
+                requests:
+                  cpu: "1"
+                  memory: "2Gi"
+                limits:
+                  cpu: "1"
+                  memory: "2Gi"
+              volumeMounts:
+                - name: code
+                  mountPath: /home/ray
+          volumes:
+            - name: code
+              configMap:
+                name: ray-kueue-code
+    workerGroupSpecs:
+      - groupName: default-worker
+        replicas: 2
+        minReplicas: 2
+        maxReplicas: 2
+        rayStartParams: {}
+        template:
+          spec:
+            containers:
+              - name: ray-worker
+                image: rayproject/ray:2.37.0
+                resources:
+                  requests:
+                    cpu: "1"
+                    memory: "1Gi"
+                  limits:
+                    cpu: "1"
+                    memory: "1Gi"
+                volumeMounts:
+                  - name: code
+                    mountPath: /home/ray
+            volumes:
+              - name: code
+                configMap:
+                  name: ray-kueue-code
+EOF
+----
+<1> The `kueue.x-k8s.io/queue-name` label assigns this job to the `ray-queue` LocalQueue.
+<2> The job starts suspended. Kueue will set this to `false` when the job is admitted.
+<3> Required for Kueue integration -- the cluster must shut down after completion so quota is released.
+
+=== Observe the Admission Process
+
+. Check the Kueue workload that was created for the RayJob:
++
+[source,bash,role=execute]
+----
+oc get workloads -n ray-demo
+----
++
+You should see a workload with `ADMITTED` showing `True` if the ClusterQueue has available quota.
+If the quota is exhausted (for example, from other running jobs), the workload will remain queued until capacity is available.
+
+. Watch the RayJob status transition from suspended to running:
++
+[source,bash,role=execute]
+----
+oc get rayjobs -n ray-demo -w
+----
++
+Once Kueue admits the workload, the `SUSPEND` column changes to `false` and KubeRay begins creating the Ray cluster Pods.
+Press `Ctrl+C` once the status shows `RUNNING`.
+
+. Watch the Pods come up:
++
+[source,bash,role=execute]
+----
+oc get pods -n ray-demo -w
+----
++
+Press `Ctrl+C` once you see the head and worker Pods running.
+
+. Once the job completes, view the results:
++
+[source,bash,role=execute]
+----
+oc logs -n ray-demo -l ray.io/cluster=ray-kueue-job-raycluster --tail=20
 ----
 
-Kueue treats the entire RayJob (head + all workers) as a single workload for admission purposes.
-This provides gang-scheduling-like behavior: either the full Ray cluster is admitted and started, or the job stays in the queue.
+. Verify that Kueue released the quota after the job finished:
++
+[source,bash,role=execute]
+----
+oc get workloads -n ray-demo
+oc get clusterqueues
+----
++
+The workload should show as finished and the ClusterQueue's used quota should reflect the released resources.
 
 == Clean Up
 
-. Remove all Ray resources:
+. Remove all Ray and Kueue resources:
 +
 [source,bash,role=execute]
 ----
 oc delete rayjobs --all -n ray-demo
 oc delete rayclusters --all -n ray-demo
-oc delete configmap ray-sample-code -n ray-demo
+oc delete configmap ray-sample-code ray-kueue-code -n ray-demo 2>/dev/null
+oc delete localqueue ray-queue -n ray-demo 2>/dev/null
 oc delete route ray-cluster-demo-head-svc -n ray-demo 2>/dev/null
 ----
 
@@ -340,7 +522,7 @@ In this module you:
 
 * Deployed a *RayCluster* with head and worker nodes.
 * Submitted a *RayJob* that distributed computation across the cluster and cleaned up automatically.
-* Explored *Kueue integration* for queue-based admission control of Ray workloads.
+* Submitted a *RayJob through Kueue* and observed the admission process -- suspend, admit, run, and quota release.
 * Understood how Ray fits into the batch computing ecosystem alongside Kueue, Spark, and the Training Operator.
 
 In the next section, you will learn about xref:slurm-on-openshift.adoc[Slurm on OpenShift] for running traditional HPC workload management on the platform.
