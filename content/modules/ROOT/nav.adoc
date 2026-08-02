@@ -9,6 +9,7 @@
 ** xref:kubeflow-training-operator.adoc[KubeFlow Training Operator]
 ** xref:spark.adoc[Apache Spark on OpenShift]
 ** xref:ray.adoc[Ray on OpenShift]
+** xref:jobset.adoc[JobSet: Multi-Job Workloads]
 
 * Traditional HPC on OpenShift
 ** xref:slurm-on-openshift.adoc[Slurm on OpenShift]
